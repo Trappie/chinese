@@ -232,6 +232,7 @@
         <div class="tabs">
             <button class="tab active" onclick="switchTab('smart-tab')">Smart Selection</button>
             <button class="tab" onclick="switchTab('custom-tab')">Custom Characters</button>
+            <button class="tab" onclick="switchTab('source-tab')">Character Source</button>
             <button class="tab" onclick="switchTab('math-tab')">Math Problems</button>
         </div>
 
@@ -318,6 +319,26 @@
         </div>
         </div>
 
+        <!-- Character Source Tab -->
+        <div id="source-tab" class="tab-content">
+            <div class="form-group">
+                <label for="source_char">Look Up a Character:</label>
+                <input type="text" id="source_char" placeholder="Enter a single Chinese character" maxlength="1" style="width: 100%; padding: 10px; border: 2px solid #ddd; border-radius: 5px; font-size: 16px; box-sizing: border-box;">
+                <div class="help-text">Enter one character to see which grade and lesson it comes from</div>
+                <button type="button" class="view-chars-btn" onclick="lookupCharSource()" style="background-color: #7b1fa2;">🔍 Look Up Source</button>
+            </div>
+            <div id="source_results" style="margin-top: 15px; padding: 15px; background-color: white; border: 1px solid #ddd; border-radius: 5px; display: none;"></div>
+
+            <div style="margin-top: 30px; padding: 15px; background-color: #f3e5f5; border-radius: 5px;">
+                <h3 style="margin-top: 0; color: #7b1fa2;">Character Source Lookup:</h3>
+                <ul style="color: #555;">
+                    <li>Enter a single character to find its origin</li>
+                    <li>Shows the grade (年级), lesson (课文), and example words (组词)</li>
+                    <li>A character may appear in more than one lesson — all are shown</li>
+                </ul>
+            </div>
+        </div>
+
         <!-- Math Problems Tab -->
         <div id="math-tab" class="tab-content">
         <form action="/generate-math" method="post">
@@ -394,6 +415,58 @@
             
             // Add active class to clicked tab
             event.target.classList.add('active');
+        }
+
+        function lookupCharSource() {
+            const input = document.getElementById('source_char');
+            const resultsDiv = document.getElementById('source_results');
+            const char = input.value.trim();
+
+            if (!char) {
+                resultsDiv.style.display = 'block';
+                resultsDiv.innerHTML = '<span style="color: #c62828;">Please enter a character.</span>';
+                return;
+            }
+
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = 'Looking up...';
+
+            fetch('/char-source?char=' + encodeURIComponent(char))
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        resultsDiv.innerHTML = '<span style="color: #c62828;">' + data.error + '</span>';
+                        return;
+                    }
+
+                    if (!data.found) {
+                        resultsDiv.innerHTML = '<div style="font-size: 32px; margin-bottom: 10px;">' + data.char + '</div>' +
+                            '<span style="color: #888;">This character was not found in the literacy data.</span>';
+                        return;
+                    }
+
+                    let html = '<div style="font-size: 40px; text-align: center; margin-bottom: 15px;">' + data.char + '</div>';
+                    html += '<div style="color: #7b1fa2; margin-bottom: 10px;">Found in ' + data.sources.length + ' lesson(s):</div>';
+
+                    data.sources.forEach(src => {
+                        html += '<div style="padding: 10px; margin-bottom: 10px; background-color: #faf5ff; border-left: 4px solid #7b1fa2; border-radius: 4px;">';
+                        html += '<div><strong>' + src.grade + '年级</strong>';
+                        if (src.lesson_order) {
+                            html += ' · 第' + src.lesson_order + '课';
+                        }
+                        html += ' 《' + src.lesson_title + '》</div>';
+                        if (src.phrases && src.phrases.length > 0) {
+                            html += '<div style="margin-top: 5px; color: #555;">组词：' + src.phrases.join('  ') + '</div>';
+                        }
+                        html += '</div>';
+                    });
+
+                    resultsDiv.innerHTML = html;
+                })
+                .catch(error => {
+                    console.error('Error looking up character source:', error);
+                    resultsDiv.innerHTML = '<span style="color: #c62828;">Error looking up character.</span>';
+                });
         }
 
         function showCharacters() {
@@ -640,7 +713,17 @@
             if (newCharsInput) {
                 newCharsInput.addEventListener('input', updateLookupResultsDisplay);
             }
-            
+
+            const sourceCharInput = document.getElementById('source_char');
+            if (sourceCharInput) {
+                sourceCharInput.addEventListener('keydown', function(event) {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        lookupCharSource();
+                    }
+                });
+            }
+
             // Fetch IP address when page loads
             fetchCurrentIP();
         });

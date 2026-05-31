@@ -9,6 +9,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.lib import colors
 import tempfile
 import os
+import json
 import random
 import re
 try:
@@ -26,6 +27,59 @@ except ImportError:
     LATEX_AVAILABLE = False
 
 app = Flask(__name__)
+
+
+def build_literacy_map():
+    """
+    Build a lookup map from chinese_literacy.json at service startup.
+
+    Returns a dict keyed by single character. Each value is a list of
+    sources (a character can appear in multiple lessons / grades). Each
+    source is a tuple: (grade, lesson_order, lesson_title, phrases)
+        - grade:        e.g. "1" (年级)
+        - lesson_order: e.g. "一" (课文序号)
+        - lesson_title: e.g. "眼睛" (课文)
+        - phrases:      list of words, e.g. ["眼睛", "双眼", "眼光"] (组词)
+    """
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    possible_paths = [
+        os.path.join(current_dir, 'chinese_literacy.json'),
+        os.path.join(os.getcwd(), 'chinese_literacy.json'),
+        'chinese_literacy.json',
+    ]
+
+    data = None
+    for path in possible_paths:
+        if os.path.exists(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            break
+
+    if data is None:
+        print("WARNING: chinese_literacy.json not found; character source "
+              "lookup will be empty.")
+        return {}
+
+    literacy_map = {}
+    for grade, lessons in data.items():
+        for lesson_title, lesson in lessons.items():
+            lesson_order = lesson.get('order', '')
+            for entry in lesson.get('chars', []):
+                char = entry.get('char', '')
+                phrases = entry.get('phrases', [])
+                if not char:
+                    continue
+                literacy_map.setdefault(char, []).append(
+                    (grade, lesson_order, lesson_title, phrases)
+                )
+
+    print(f"Loaded character source map: {len(literacy_map)} unique characters.")
+    return literacy_map
+
+
+# Built once at service startup
+LITERACY_MAP = build_literacy_map()
+
 
 def load_characters():
     # Use absolute path for PythonAnywhere deployment
@@ -922,6 +976,37 @@ def get_characters():
         return jsonify({'characters': all_chars})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+@app.route('/char-source')
+def char_source():
+    """Look up which grade/lesson a single character comes from.
+
+    Independent of data.txt; uses the literacy map built at startup.
+    Returns all sources, since a character may appear in multiple lessons.
+    """
+    char = request.args.get('char', '').strip()
+
+    if not char:
+        return jsonify({'error': 'No character provided'}), 400
+
+    if len(char) != 1:
+        return jsonify({'error': 'Please enter exactly one character'}), 400
+
+    sources = LITERACY_MAP.get(char)
+    if not sources:
+        return jsonify({'char': char, 'found': False, 'sources': []})
+
+    result = [
+        {
+            'grade': grade,
+            'lesson_order': lesson_order,
+            'lesson_title': lesson_title,
+            'phrases': phrases,
+        }
+        for (grade, lesson_order, lesson_title, phrases) in sources
+    ]
+
+    return jsonify({'char': char, 'found': True, 'sources': result})
 
 @app.route('/client-ip')
 def get_client_ip():
