@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Singing Pronunciation Helper</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 700px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 25px;
+        }
+        .controls-row {
+            display: flex;
+            gap: 16px;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        .lang-select {
+            display: flex;
+            gap: 8px;
+        }
+        .lang-btn {
+            padding: 6px 14px;
+            border-radius: 20px;
+            border: 1px solid #ddd;
+            background-color: white;
+            color: #666;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .lang-btn.active {
+            background-color: #e8f5e9;
+            border-color: #4CAF50;
+            color: #388e3c;
+            font-weight: bold;
+        }
+        .lang-btn:disabled {
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+        .reading-toggle {
+            display: flex;
+            gap: 6px;
+            font-size: 14px;
+            color: #666;
+        }
+        .reading-toggle label {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+        }
+        textarea {
+            width: 100%;
+            min-height: 120px;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+            box-sizing: border-box;
+            font-family: inherit;
+            resize: vertical;
+        }
+        textarea:focus {
+            outline: none;
+            border-color: #4CAF50;
+        }
+        .submit-btn {
+            background-color: #4CAF50;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            width: 100%;
+            margin-top: 12px;
+        }
+        .submit-btn:hover {
+            background-color: #45a049;
+        }
+        .error-box {
+            display: none;
+            background-color: #ffebee;
+            border: 1px solid #f44336;
+            color: #c62828;
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 12px;
+            font-size: 14px;
+        }
+        #lyricsOutput {
+            margin-top: 25px;
+            min-height: 40px;
+        }
+        .lyric-line {
+            line-height: 2.6;
+            margin-bottom: 6px;
+            user-select: none;
+        }
+        .lyric-token {
+            display: inline-block;
+            cursor: pointer;
+            padding: 2px 1px;
+            border-radius: 4px;
+        }
+        .lyric-token:hover {
+            background-color: #f0f7ff;
+        }
+        .lyric-token.selected {
+            background-color: #bbdefb;
+        }
+        .lyric-token ruby rt {
+            font-size: 11px;
+            color: #4CAF50;
+            user-select: none;
+        }
+        .hint {
+            text-align: center;
+            color: #999;
+            font-size: 13px;
+            margin-top: 6px;
+        }
+        .back-link {
+            display: block;
+            text-align: center;
+            margin-top: 20px;
+            color: #4CAF50;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        #floatingPlayBtn {
+            position: fixed;
+            display: none;
+            z-index: 1000;
+            background-color: #333;
+            color: white;
+            border: none;
+            border-radius: 20px;
+            padding: 8px 14px;
+            font-size: 14px;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            transform: translate(-50%, -120%);
+        }
+        #floatingPlayBtn:hover {
+            background-color: #111;
+        }
+        #toast {
+            position: fixed;
+            left: 50%;
+            bottom: 30px;
+            transform: translateX(-50%) translateY(20px);
+            background-color: #333;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-size: 14px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 2000;
+        }
+        #toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Singing Pronunciation Helper</h1>
+        <p class="subtitle">Paste lyrics and get per-character pronunciation readings</p>
+
+        <div class="controls-row">
+            <div class="lang-select">
+                <button type="button" class="lang-btn active" data-lang="ja" data-placeholder="貼上日文歌詞，例如：&#10;歌う夢を見た">日本語 Japanese</button>
+                <button type="button" class="lang-btn" data-lang="ko" data-placeholder="붙여넣기 한국어 가사, 예를 들어:&#10;좋아하는 노래">한국어 Korean</button>
+                <button type="button" class="lang-btn" data-lang="yue" data-placeholder="貼上粵語歌詞，例如：&#10;喜歡你">粤语 Cantonese</button>
+            </div>
+            <div class="reading-toggle">
+                <label><input type="radio" name="readingMode" value="hira" checked> 原文</label>
+                <label><input type="radio" name="readingMode" value="romaji"> 罗马音</label>
+            </div>
+        </div>
+
+        <textarea id="lyricsInput" placeholder="貼上日文歌詞，例如：&#10;歌う夢を見た"></textarea>
+        <button type="button" class="submit-btn" id="convertBtn">Convert</button>
+        <div class="error-box" id="errorBox"></div>
+
+        <div id="lyricsOutput"></div>
+        <p class="hint" id="outputHint" style="display:none;">点击一个字发音 &middot; 拖拽选择一段范围</p>
+    </div>
+    <a class="back-link" href="/">&larr; Back to Learning Tools</a>
+
+    <button id="floatingPlayBtn">TODO</button>
+    <div id="toast"></div>
+
+    <script>
+        const lyricsInput = document.getElementById('lyricsInput');
+        const convertBtn = document.getElementById('convertBtn');
+        const errorBox = document.getElementById('errorBox');
+        const outputEl = document.getElementById('lyricsOutput');
+        const outputHint = document.getElementById('outputHint');
+        const floatingPlayBtn = document.getElementById('floatingPlayBtn');
+        const toastEl = document.getElementById('toast');
+
+        let currentLang = 'ja';
+        let tokensById = {};
+
+        document.querySelectorAll('.lang-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (btn.disabled) return;
+                document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentLang = btn.dataset.lang;
+                if (btn.dataset.placeholder) {
+                    lyricsInput.placeholder = btn.dataset.placeholder;
+                }
+            });
+        });
+
+        function readingMode() {
+            return document.querySelector('input[name="readingMode"]:checked').value;
+        }
+
+        function showError(msg) {
+            errorBox.textContent = msg;
+            errorBox.style.display = 'block';
+        }
+
+        function clearError() {
+            errorBox.style.display = 'none';
+            errorBox.textContent = '';
+        }
+
+        function showToast(msg) {
+            toastEl.textContent = msg;
+            toastEl.classList.add('show');
+            clearTimeout(showToast._t);
+            showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2000);
+        }
+
+        // Reading to show above a token for the current mode. 原文 mode only
+        // annotates tokens that have a distinct native-script reading (e.g.
+        // Japanese kanji -> kana; Korean has none, since Hangul is already
+        // phonetic - has_native_annotation is always false there, so no
+        // ruby shows and the raw Hangul stands on its own);
+        // 罗马音 mode annotates every token, including plain kana/hangul,
+        // since that's the whole point for someone who can't read the
+        // native script at all.
+        function readingFor(token, mode) {
+            if (mode === 'romaji') {
+                return (token.romaji && token.romaji !== token.text) ? token.romaji : null;
+            }
+            return token.has_native_annotation ? token.reading : null;
+        }
+
+        function buildTokenContent(token, mode) {
+            const reading = readingFor(token, mode);
+            if (!reading) {
+                return document.createTextNode(token.text);
+            }
+            const ruby = document.createElement('ruby');
+            ruby.appendChild(document.createTextNode(token.text));
+            const rt = document.createElement('rt');
+            rt.textContent = reading;
+            ruby.appendChild(rt);
+            return ruby;
+        }
+
+        function renderLines(lines) {
+            outputEl.innerHTML = '';
+            tokensById = {};
+            const mode = readingMode();
+
+            lines.forEach(lineTokens => {
+                const lineEl = document.createElement('div');
+                lineEl.className = 'lyric-line';
+
+                lineTokens.forEach(token => {
+                    tokensById[token.id] = token;
+                    const span = document.createElement('span');
+                    span.className = 'lyric-token';
+                    span.dataset.id = token.id;
+                    span.appendChild(buildTokenContent(token, mode));
+                    lineEl.appendChild(span);
+                });
+
+                outputEl.appendChild(lineEl);
+            });
+
+            outputHint.style.display = lines.length ? 'block' : 'none';
+        }
+
+        convertBtn.addEventListener('click', () => {
+            clearError();
+            const text = lyricsInput.value;
+            if (!text.trim()) {
+                showError('请输入歌词');
+                return;
+            }
+
+            fetch('/singing/convert', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, lang: currentLang })
+            })
+                .then(res => res.json().then(data => ({ ok: res.ok, data })))
+                .then(({ ok, data }) => {
+                    if (!ok) {
+                        showError(data.error || '转换失败');
+                        return;
+                    }
+                    renderLines(data.lines);
+                })
+                .catch(() => showError('网络错误，请重试'));
+        });
+
+        document.querySelectorAll('input[name="readingMode"]').forEach(radio => {
+            radio.addEventListener('change', () => {
+                const mode = readingMode();
+                document.querySelectorAll('.lyric-token').forEach(span => {
+                    const token = tokensById[span.dataset.id];
+                    span.innerHTML = '';
+                    span.appendChild(buildTokenContent(token, mode));
+                });
+            });
+        });
+
+        // --- Audio hook: click a single token to play it, or drag across
+        // tokens to select a range and use the floating button. Playback
+        // itself is not implemented yet - see /singing/audio in app.py.
+
+        let isMouseDown = false;
+        let dragStartId = null;
+        let dragEndId = null;
+
+        // Clears the visual state only (highlight + floating button) without
+        // touching dragStartId/dragEndId. Used at the start of a new drag,
+        // where we're about to set fresh ids right after and must not wipe
+        // them out again.
+        function clearVisualSelection() {
+            document.querySelectorAll('.lyric-token.selected').forEach(el => el.classList.remove('selected'));
+            floatingPlayBtn.style.display = 'none';
+        }
+
+        function clearSelection() {
+            clearVisualSelection();
+            dragStartId = null;
+            dragEndId = null;
+        }
+
+        function describeTokens(tokens) {
+            return tokens.map(t => {
+                const parts = [`"${t.text}"`];
+                if (t.reading) parts.push(`假名 ${t.reading}`);
+                if (t.romaji) parts.push(`罗马音 ${t.romaji}`);
+                return parts.join('  ');
+            }).join('\n');
+        }
+
+        function highlightRange(startId, endId) {
+            const lo = Math.min(startId, endId);
+            const hi = Math.max(startId, endId);
+            document.querySelectorAll('.lyric-token').forEach(el => {
+                const id = Number(el.dataset.id);
+                el.classList.toggle('selected', id >= lo && id <= hi);
+            });
+        }
+
+        function tokensInRange(startId, endId) {
+            const lo = Math.min(startId, endId);
+            const hi = Math.max(startId, endId);
+            return Object.keys(tokensById)
+                .map(Number)
+                .filter(id => id >= lo && id <= hi)
+                .sort((a, b) => a - b)
+                .map(id => tokensById[id]);
+        }
+
+        function requestAudio(tokens) {
+            fetch('/singing/audio', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    lang: currentLang,
+                    tokens: tokens.map(t => ({ text: t.text, reading: t.reading, romaji: t.romaji }))
+                })
+            })
+                .then(res => {
+                    if (res.status === 501) {
+                        showToast('发音功能开发中，敬请期待');
+                        return;
+                    }
+                    // Future: play returned audio.
+                })
+                .catch(() => showToast('发音功能开发中，敬请期待'));
+        }
+
+        outputEl.addEventListener('mousedown', e => {
+            const tokenEl = e.target.closest('.lyric-token');
+            if (!tokenEl) return;
+            clearVisualSelection();
+            isMouseDown = true;
+            dragStartId = Number(tokenEl.dataset.id);
+            dragEndId = dragStartId;
+        });
+
+        outputEl.addEventListener('mouseover', e => {
+            if (!isMouseDown) return;
+            const tokenEl = e.target.closest('.lyric-token');
+            if (!tokenEl) return;
+            dragEndId = Number(tokenEl.dataset.id);
+            highlightRange(dragStartId, dragEndId);
+        });
+
+        document.addEventListener('mouseup', e => {
+            if (!isMouseDown) return;
+            isMouseDown = false;
+
+            if (dragStartId === null) return;
+
+            if (dragEndId === null || dragEndId === dragStartId) {
+                // Simple click on one token - confirm what was clicked (audio
+                // hook stub) and clear.
+                const token = tokensById[dragStartId];
+                clearSelection();
+                if (token) {
+                    alert(`点击了:\n${describeTokens([token])}`);
+                    requestAudio([token]);
+                }
+                return;
+            }
+
+            // Drag-selected a range - show the floating button instead of
+            // playing right away, anchored to wherever the drag actually
+            // ended (not just the last token in reading order - those
+            // differ if the drag went right-to-left).
+            highlightRange(dragStartId, dragEndId);
+            const endEl = outputEl.querySelector(`.lyric-token[data-id="${dragEndId}"]`);
+            if (endEl) {
+                const rect = endEl.getBoundingClientRect();
+                floatingPlayBtn.style.left = `${rect.left + rect.width / 2}px`;
+                floatingPlayBtn.style.top = `${rect.top}px`;
+                floatingPlayBtn.style.display = 'block';
+            }
+        });
+
+        floatingPlayBtn.addEventListener('click', () => {
+            if (dragStartId === null || dragEndId === null) return;
+            const tokens = tokensInRange(dragStartId, dragEndId);
+            alert(`选中了:\n${describeTokens(tokens)}`);
+            requestAudio(tokens);
+            clearSelection();
+        });
+
+        // Dismiss the selection when the user starts a new interaction
+        // elsewhere. This intentionally listens for mousedown, not click:
+        // releasing a drag fires a synthetic click right after mouseup, and
+        // if that click lands between tokens (not exactly on a
+        // .lyric-token, e.g. the small gap between spans) it would wipe out
+        // the selection/floating button in the same tick they just
+        // appeared in - before the browser even repaints.
+        document.addEventListener('mousedown', e => {
+            if (e.target.closest('.lyric-token') || e.target === floatingPlayBtn) return;
+            clearSelection();
+        });
+    </script>
+</body>
+</html>

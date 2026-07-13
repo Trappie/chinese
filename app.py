@@ -28,6 +28,9 @@ except ImportError:
 
 app = Flask(__name__)
 
+from singing import singing_bp
+app.register_blueprint(singing_bp)
+
 
 def build_literacy_map():
     """
@@ -952,7 +955,26 @@ def generate_pdf(characters):
     return temp_file.name
 
 @app.route('/')
-def index():
+def home():
+    try:
+        return render_template('home.html')
+    except Exception as e:
+        return f"""
+        <html>
+        <head><title>Learning Tools</title></head>
+        <body>
+        <h1>Learning Tools</h1>
+        <p>Template loading error: {str(e)}</p>
+        <ul>
+            <li><a href="/kids">Kids Chinese Practice</a></li>
+            <li><a href="/singing">Singing Pronunciation</a></li>
+        </ul>
+        </body>
+        </html>
+        """, 500
+
+@app.route('/kids')
+def kids():
     try:
         return render_template('index.html')
     except Exception as e:
