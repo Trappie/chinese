@@ -12,6 +12,7 @@ import os
 import json
 import random
 import re
+import pykakasi
 try:
     import matplotlib
     matplotlib.use('Agg')  # Non-interactive backend
@@ -79,6 +80,67 @@ def build_literacy_map():
 
 # Built once at service startup
 LITERACY_MAP = build_literacy_map()
+
+# Japanese kanji -> kana/romaji converter (pure Python, no external dict server)
+KAKASI = pykakasi.kakasi()
+
+
+def _romaji_of(kana):
+    """Romanize an isolated kana substring (context-free, small edge-case risk
+    around sokuon/n at a boundary, acceptable for this use)."""
+    return ''.join(chunk['hepburn'] for chunk in KAKASI.convert(kana))
+
+
+def furigana_tokens(line):
+    """Split a line of Japanese text into ruby-annotation tokens.
+
+    Every token gets a romaji reading, since a user who can't read kana needs
+    romanization for kana just as much as for kanji. Only kanji-bearing
+    tokens get a kana reading (`has_kanji`), since annotating kana with
+    itself would be redundant in kana display mode.
+
+    Groups from pykakasi include trailing okurigana in the reading (e.g.
+    '歌う' -> 'うたう'), which over-annotates for furigana display. This peels
+    off the common kana suffix so only the kanji portion gets a kana reading,
+    matching how furigana is conventionally printed (e.g. 歌(うた)う), and
+    romanizes the kanji part and the okurigana part separately so romaji mode
+    can annotate both.
+    """
+    tokens = []
+    for chunk in KAKASI.convert(line):
+        orig, hira, romaji = chunk['orig'], chunk['hira'], chunk['hepburn']
+
+        if orig == hira:
+            # Already kana, punctuation, digits, etc. - no kana reading needed,
+            # but still keep the romaji for romaji-mode display.
+            tokens.append({'text': orig, 'reading': None, 'romaji': romaji, 'has_kanji': False})
+            continue
+
+        common_suffix_len = 0
+        while (common_suffix_len < min(len(orig), len(hira))
+               and orig[-(common_suffix_len + 1)] == hira[-(common_suffix_len + 1)]):
+            common_suffix_len += 1
+
+        if 0 < common_suffix_len < len(orig):
+            kanji_part = orig[:-common_suffix_len]
+            reading_part = hira[:-common_suffix_len]
+            okurigana = orig[-common_suffix_len:]
+            tokens.append({
+                'text': kanji_part,
+                'reading': reading_part,
+                'romaji': _romaji_of(reading_part),
+                'has_kanji': True,
+            })
+            tokens.append({
+                'text': okurigana,
+                'reading': None,
+                'romaji': _romaji_of(okurigana),
+                'has_kanji': False,
+            })
+        else:
+            tokens.append({'text': orig, 'reading': hira, 'romaji': romaji, 'has_kanji': True})
+
+    return tokens
 
 
 def load_characters():
@@ -952,7 +1014,26 @@ def generate_pdf(characters):
     return temp_file.name
 
 @app.route('/')
-def index():
+def home():
+    try:
+        return render_template('home.html')
+    except Exception as e:
+        return f"""
+        <html>
+        <head><title>Learning Tools</title></head>
+        <body>
+        <h1>Learning Tools</h1>
+        <p>Template loading error: {str(e)}</p>
+        <ul>
+            <li><a href="/kids">Kids Chinese Practice</a></li>
+            <li><a href="/singing">Singing Pronunciation</a></li>
+        </ul>
+        </body>
+        </html>
+        """, 500
+
+@app.route('/kids')
+def kids():
     try:
         return render_template('index.html')
     except Exception as e:
@@ -967,6 +1048,57 @@ def index():
         </body>
         </html>
         """, 500
+
+@app.route('/singing')
+def singing():
+    return render_template('singing.html')
+
+@app.route('/singing/convert', methods=['POST'])
+def singing_convert():
+    """Convert pasted lyrics into per-token furigana annotations.
+
+    Request JSON: { "text": "...", "lang": "ja" }
+    Response JSON: { "lines": [ [ {id, text, reading, romaji, has_kanji}, ... ], ... ] }
+    Each line is its own token list so blank lines / line breaks in the
+    lyrics are preserved on render.
+    """
+    data = request.get_json(silent=True) or {}
+    text = data.get('text', '')
+    lang = data.get('lang', '')
+
+    if lang != 'ja':
+        return jsonify({'error': f"Language '{lang}' is not supported yet. Only 'ja' (Japanese) is available."}), 400
+
+    if not text.strip():
+        return jsonify({'error': 'No lyrics text provided.'}), 400
+
+    next_id = 0
+    result_lines = []
+    for raw_line in text.split('\n'):
+        line_tokens = []
+        for token in furigana_tokens(raw_line):
+            token['id'] = next_id
+            next_id += 1
+            line_tokens.append(token)
+        result_lines.append(line_tokens)
+
+    return jsonify({'lines': result_lines})
+
+@app.route('/singing/audio', methods=['POST'])
+def singing_audio():
+    """Stub for future click-to-pronounce / drag-to-select playback.
+
+    Request JSON (contract, not yet implemented):
+        { "lang": "ja", "tokens": [ {"text": "...", "reading": "...", "romaji": "..."}, ... ] }
+    A single-token list is a click on one lyric token; multiple tokens is a
+    drag-selected range. Eventually this should return audio (e.g. a
+    streamed audio/mpeg body or a URL to one). For now it always returns 501
+    so the frontend can distinguish "not built yet" from a real failure.
+    """
+    return jsonify({
+        'status': 'not_implemented',
+        'message': 'Audio playback is not implemented yet.',
+    }), 501
 
 @app.route('/characters')
 def get_characters():

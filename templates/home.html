@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Learning Tools</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .card-list {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .card {
+            display: block;
+            background-color: white;
+            padding: 24px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            text-decoration: none;
+            color: inherit;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+        }
+        .card h2 {
+            margin: 0 0 8px 0;
+            color: #4CAF50;
+        }
+        .card p {
+            margin: 0;
+            color: #666;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Learning Tools</h1>
+    <div class="card-list">
+        <a class="card" href="/kids">
+            <h2>Kids Chinese Practice</h2>
+            <p>Generate Chinese character and math practice sheets for children.</p>
+        </a>
+        <a class="card" href="/singing">
+            <h2>Singing Pronunciation</h2>
+            <p>Cantonese, Japanese, and Korean song lyrics pronunciation helper.</p>
+        </a>
+    </div>
+</body>
+</html>
