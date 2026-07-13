@@ -193,16 +193,16 @@
 <body>
     <div class="container">
         <h1>Singing Pronunciation Helper</h1>
-        <p class="subtitle">Paste lyrics and get per-character furigana readings</p>
+        <p class="subtitle">Paste lyrics and get per-character pronunciation readings</p>
 
         <div class="controls-row">
             <div class="lang-select">
-                <button type="button" class="lang-btn active" data-lang="ja">日本語 Japanese</button>
-                <button type="button" class="lang-btn" data-lang="yue" disabled title="Coming soon">粤语 Cantonese</button>
-                <button type="button" class="lang-btn" data-lang="ko" disabled title="Coming soon">한국어 Korean</button>
+                <button type="button" class="lang-btn active" data-lang="ja" data-placeholder="貼上日文歌詞，例如：&#10;歌う夢を見た">日本語 Japanese</button>
+                <button type="button" class="lang-btn" data-lang="ko" data-placeholder="붙여넣기 한국어 가사, 예를 들어:&#10;좋아하는 노래">한국어 Korean</button>
+                <button type="button" class="lang-btn" data-lang="yue" data-placeholder="貼上粵語歌詞，例如：&#10;喜歡你">粤语 Cantonese</button>
             </div>
             <div class="reading-toggle">
-                <label><input type="radio" name="readingMode" value="hira" checked> 假名</label>
+                <label><input type="radio" name="readingMode" value="hira" checked> 原文</label>
                 <label><input type="radio" name="readingMode" value="romaji"> 罗马音</label>
             </div>
         </div>
@@ -237,6 +237,9 @@
                 document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
                 currentLang = btn.dataset.lang;
+                if (btn.dataset.placeholder) {
+                    lyricsInput.placeholder = btn.dataset.placeholder;
+                }
             });
         });
 
@@ -261,15 +264,19 @@
             showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2000);
         }
 
-        // Reading to show above a token for the current mode. 假名 mode only
-        // annotates kanji (kana annotating itself would be pointless);
-        // 罗马音 mode annotates every token, including plain kana, since
-        // that's the whole point for someone who can't read kana either.
+        // Reading to show above a token for the current mode. 原文 mode only
+        // annotates tokens that have a distinct native-script reading (e.g.
+        // Japanese kanji -> kana; Korean has none, since Hangul is already
+        // phonetic - has_native_annotation is always false there, so no
+        // ruby shows and the raw Hangul stands on its own);
+        // 罗马音 mode annotates every token, including plain kana/hangul,
+        // since that's the whole point for someone who can't read the
+        // native script at all.
         function readingFor(token, mode) {
             if (mode === 'romaji') {
                 return (token.romaji && token.romaji !== token.text) ? token.romaji : null;
             }
-            return token.has_kanji ? token.reading : null;
+            return token.has_native_annotation ? token.reading : null;
         }
 
         function buildTokenContent(token, mode) {

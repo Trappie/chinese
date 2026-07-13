@@ -1,14 +1,17 @@
-"""Singing Pronunciation Helper: converts pasted Japanese lyrics into
-per-token furigana (kana) and romaji annotations.
+"""Singing Pronunciation Helper: converts pasted lyrics into per-token
+native-reading and romaji annotations.
 
-Only Japanese is implemented so far; Cantonese and Korean are planned (see
-TODO_singing.md).
+Japanese (furigana/romaji via pykakasi), Korean (Revised Romanization, see
+korean.py), and Cantonese (Jyutping, see cantonese.py) are implemented.
 """
 
 import re
 
 import pykakasi
 from flask import Blueprint, jsonify, render_template, request
+
+from cantonese import cantonese_tokens
+from korean import hangul_tokens
 
 singing_bp = Blueprint('singing', __name__)
 
@@ -80,7 +83,7 @@ def mora_tokens(kana):
             base_romaji[i] = next_romaji[0] if next_romaji else ''
 
     return [
-        {'text': mora, 'reading': None, 'romaji': romaji, 'has_kanji': False}
+        {'text': mora, 'reading': None, 'romaji': romaji, 'has_native_annotation': False}
         for mora, romaji in zip(morae, base_romaji)
     ]
 
@@ -90,8 +93,8 @@ def furigana_tokens(line):
 
     Every token gets a romaji reading, since a user who can't read kana needs
     romanization for kana just as much as for kanji. Only kanji-bearing
-    tokens get a kana reading (`has_kanji`), since annotating kana with
-    itself would be redundant in kana display mode.
+    tokens get a kana reading (`has_native_annotation`), since annotating
+    kana with itself would be redundant in kana display mode.
 
     Groups from pykakasi include trailing okurigana in the reading (e.g.
     '歌う' -> 'うたう'), which over-annotates for furigana display. This peels
@@ -126,11 +129,11 @@ def furigana_tokens(line):
                 'text': kanji_part,
                 'reading': reading_part,
                 'romaji': _romaji_of(reading_part),
-                'has_kanji': True,
+                'has_native_annotation': True,
             })
             tokens.extend(mora_tokens(okurigana))
         else:
-            tokens.append({'text': orig, 'reading': hira, 'romaji': chunk['hepburn'], 'has_kanji': True})
+            tokens.append({'text': orig, 'reading': hira, 'romaji': chunk['hepburn'], 'has_native_annotation': True})
 
     return tokens
 
@@ -140,12 +143,21 @@ def singing():
     return render_template('singing.html')
 
 
+# Per-language line tokenizer: raw line -> list of
+# {text, reading, romaji, has_native_annotation} dicts (id is assigned below).
+_TOKENIZERS = {
+    'ja': furigana_tokens,
+    'ko': hangul_tokens,
+    'yue': cantonese_tokens,
+}
+
+
 @singing_bp.route('/singing/convert', methods=['POST'])
 def singing_convert():
-    """Convert pasted lyrics into per-token furigana annotations.
+    """Convert pasted lyrics into per-token native-reading/romaji annotations.
 
-    Request JSON: { "text": "...", "lang": "ja" }
-    Response JSON: { "lines": [ [ {id, text, reading, romaji, has_kanji}, ... ], ... ] }
+    Request JSON: { "text": "...", "lang": "ja" | "ko" }
+    Response JSON: { "lines": [ [ {id, text, reading, romaji, has_native_annotation}, ... ], ... ] }
     Each line is its own token list so blank lines / line breaks in the
     lyrics are preserved on render.
     """
@@ -153,8 +165,10 @@ def singing_convert():
     text = data.get('text', '')
     lang = data.get('lang', '')
 
-    if lang != 'ja':
-        return jsonify({'error': f"Language '{lang}' is not supported yet. Only 'ja' (Japanese) is available."}), 400
+    tokenize_line = _TOKENIZERS.get(lang)
+    if tokenize_line is None:
+        supported = ', '.join(f"'{code}'" for code in _TOKENIZERS)
+        return jsonify({'error': f"Language '{lang}' is not supported yet. Supported: {supported}."}), 400
 
     if not text.strip():
         return jsonify({'error': 'No lyrics text provided.'}), 400
@@ -163,7 +177,7 @@ def singing_convert():
     result_lines = []
     for raw_line in text.split('\n'):
         line_tokens = []
-        for token in furigana_tokens(raw_line):
+        for token in tokenize_line(raw_line):
             token['id'] = next_id
             next_id += 1
             line_tokens.append(token)
