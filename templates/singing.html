@@ -216,7 +216,7 @@
     </div>
     <a class="back-link" href="/">&larr; Back to Learning Tools</a>
 
-    <button id="floatingPlayBtn">&#9654; Play</button>
+    <button id="floatingPlayBtn">TODO</button>
     <div id="toast"></div>
 
     <script>
@@ -352,11 +352,28 @@
         let dragStartId = null;
         let dragEndId = null;
 
-        function clearSelection() {
+        // Clears the visual state only (highlight + floating button) without
+        // touching dragStartId/dragEndId. Used at the start of a new drag,
+        // where we're about to set fresh ids right after and must not wipe
+        // them out again.
+        function clearVisualSelection() {
             document.querySelectorAll('.lyric-token.selected').forEach(el => el.classList.remove('selected'));
             floatingPlayBtn.style.display = 'none';
+        }
+
+        function clearSelection() {
+            clearVisualSelection();
             dragStartId = null;
             dragEndId = null;
+        }
+
+        function describeTokens(tokens) {
+            return tokens.map(t => {
+                const parts = [`"${t.text}"`];
+                if (t.reading) parts.push(`假名 ${t.reading}`);
+                if (t.romaji) parts.push(`罗马音 ${t.romaji}`);
+                return parts.join('  ');
+            }).join('\n');
         }
 
         function highlightRange(startId, endId) {
@@ -400,10 +417,10 @@
         outputEl.addEventListener('mousedown', e => {
             const tokenEl = e.target.closest('.lyric-token');
             if (!tokenEl) return;
+            clearVisualSelection();
             isMouseDown = true;
             dragStartId = Number(tokenEl.dataset.id);
             dragEndId = dragStartId;
-            clearSelection();
         });
 
         outputEl.addEventListener('mouseover', e => {
@@ -421,20 +438,25 @@
             if (dragStartId === null) return;
 
             if (dragEndId === null || dragEndId === dragStartId) {
-                // Simple click on one token - play immediately.
+                // Simple click on one token - confirm what was clicked (audio
+                // hook stub) and clear.
                 const token = tokensById[dragStartId];
                 clearSelection();
-                if (token) requestAudio([token]);
+                if (token) {
+                    alert(`点击了:\n${describeTokens([token])}`);
+                    requestAudio([token]);
+                }
                 return;
             }
 
             // Drag-selected a range - show the floating button instead of
-            // playing right away.
+            // playing right away, anchored to wherever the drag actually
+            // ended (not just the last token in reading order - those
+            // differ if the drag went right-to-left).
             highlightRange(dragStartId, dragEndId);
-            const tokenEls = document.querySelectorAll('.lyric-token.selected');
-            const lastEl = tokenEls[tokenEls.length - 1];
-            if (lastEl) {
-                const rect = lastEl.getBoundingClientRect();
+            const endEl = outputEl.querySelector(`.lyric-token[data-id="${dragEndId}"]`);
+            if (endEl) {
+                const rect = endEl.getBoundingClientRect();
                 floatingPlayBtn.style.left = `${rect.left + rect.width / 2}px`;
                 floatingPlayBtn.style.top = `${rect.top}px`;
                 floatingPlayBtn.style.display = 'block';
@@ -443,10 +465,20 @@
 
         floatingPlayBtn.addEventListener('click', () => {
             if (dragStartId === null || dragEndId === null) return;
-            requestAudio(tokensInRange(dragStartId, dragEndId));
+            const tokens = tokensInRange(dragStartId, dragEndId);
+            alert(`选中了:\n${describeTokens(tokens)}`);
+            requestAudio(tokens);
+            clearSelection();
         });
 
-        document.addEventListener('click', e => {
+        // Dismiss the selection when the user starts a new interaction
+        // elsewhere. This intentionally listens for mousedown, not click:
+        // releasing a drag fires a synthetic click right after mouseup, and
+        // if that click lands between tokens (not exactly on a
+        // .lyric-token, e.g. the small gap between spans) it would wipe out
+        // the selection/floating button in the same tick they just
+        // appeared in - before the browser even repaints.
+        document.addEventListener('mousedown', e => {
             if (e.target.closest('.lyric-token') || e.target === floatingPlayBtn) return;
             clearSelection();
         });
