@@ -3,9 +3,17 @@ native-reading and romaji annotations.
 
 Japanese (furigana/romaji via pykakasi), Korean (Revised Romanization, see
 korean.py), and Cantonese (Jyutping, see cantonese.py) are implemented.
+
+Saved lyrics (so a user can reload a past paste with one click instead of
+re-pasting it) persist to a flat JSON file (`saved_lyrics.json`) rather than
+a database - this app has no DB, and the saved-lyrics list is small and
+single-user, so a JSON array is enough.
 """
 
+import json
+import os
 import re
+import uuid
 
 import pykakasi
 from flask import Blueprint, jsonify, render_template, request
@@ -14,6 +22,11 @@ from cantonese import cantonese_tokens
 from korean import hangul_tokens
 
 singing_bp = Blueprint('singing', __name__)
+
+# Flat-file store for saved lyrics (no DB in this app) - a JSON array of
+# {id, title, lang, text}, sitting next to the other flat-file data
+# (chinese_literacy.json etc.) already used elsewhere in this project.
+_SAVED_LYRICS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saved_lyrics.json')
 
 # Japanese kanji -> kana/romaji converter (pure Python, no external dict server)
 KAKASI = pykakasi.kakasi()
@@ -184,6 +197,57 @@ def singing_convert():
         result_lines.append(line_tokens)
 
     return jsonify({'lines': result_lines})
+
+
+def _load_saved_lyrics():
+    if not os.path.exists(_SAVED_LYRICS_PATH):
+        return []
+    with open(_SAVED_LYRICS_PATH, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def _write_saved_lyrics(entries):
+    with open(_SAVED_LYRICS_PATH, 'w', encoding='utf-8') as f:
+        json.dump(entries, f, ensure_ascii=False, indent=2)
+
+
+@singing_bp.route('/singing/saved', methods=['GET'])
+def singing_saved_list():
+    return jsonify({'saved': _load_saved_lyrics()})
+
+
+@singing_bp.route('/singing/saved', methods=['POST'])
+def singing_saved_create():
+    """Save a pasted lyric so it can be reloaded into the textarea later via
+    one click, instead of re-pasting it every practice session."""
+    data = request.get_json(silent=True) or {}
+    title = (data.get('title') or '').strip()
+    lang = data.get('lang', '')
+    text = data.get('text', '')
+
+    if not title:
+        return jsonify({'error': 'Title is required.'}), 400
+    if not text.strip():
+        return jsonify({'error': 'No lyrics text to save.'}), 400
+    if lang not in _TOKENIZERS:
+        supported = ', '.join(f"'{code}'" for code in _TOKENIZERS)
+        return jsonify({'error': f"Language '{lang}' is not supported. Supported: {supported}."}), 400
+
+    entry = {'id': uuid.uuid4().hex, 'title': title, 'lang': lang, 'text': text}
+    entries = _load_saved_lyrics()
+    entries.append(entry)
+    _write_saved_lyrics(entries)
+    return jsonify({'saved': entry}), 201
+
+
+@singing_bp.route('/singing/saved/<entry_id>', methods=['DELETE'])
+def singing_saved_delete(entry_id):
+    entries = _load_saved_lyrics()
+    remaining = [e for e in entries if e['id'] != entry_id]
+    if len(remaining) == len(entries):
+        return jsonify({'error': 'Not found.'}), 404
+    _write_saved_lyrics(remaining)
+    return jsonify({'status': 'deleted'})
 
 
 @singing_bp.route('/singing/audio', methods=['POST'])

@@ -86,6 +86,11 @@
             outline: none;
             border-color: #4CAF50;
         }
+        .action-row {
+            display: flex;
+            gap: 10px;
+            margin-top: 12px;
+        }
         .submit-btn {
             background-color: #4CAF50;
             color: white;
@@ -94,11 +99,59 @@
             border-radius: 5px;
             cursor: pointer;
             font-size: 16px;
-            width: 100%;
-            margin-top: 12px;
+            flex: 1;
         }
         .submit-btn:hover {
             background-color: #45a049;
+        }
+        .save-btn {
+            background-color: white;
+            color: #4CAF50;
+            border: 2px solid #4CAF50;
+            padding: 12px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .save-btn:hover {
+            background-color: #e8f5e9;
+        }
+        .saved-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .saved-item {
+            display: inline-flex;
+            align-items: stretch;
+            border: 1px solid #ddd;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+        .saved-item-title {
+            background: none;
+            border: none;
+            padding: 5px 10px;
+            font-size: 13px;
+            color: #555;
+            cursor: pointer;
+        }
+        .saved-item-title:hover {
+            background-color: #f0f7ff;
+        }
+        .saved-item-delete {
+            background: none;
+            border: none;
+            border-left: 1px solid #ddd;
+            padding: 5px 8px;
+            font-size: 13px;
+            color: #aaa;
+            cursor: pointer;
+        }
+        .saved-item-delete:hover {
+            background-color: #ffebee;
+            color: #c62828;
         }
         .error-box {
             display: none;
@@ -207,8 +260,13 @@
             </div>
         </div>
 
+        <div class="saved-list" id="savedList"></div>
+
         <textarea id="lyricsInput" placeholder="貼上日文歌詞，例如：&#10;歌う夢を見た"></textarea>
-        <button type="button" class="submit-btn" id="convertBtn">Convert</button>
+        <div class="action-row">
+            <button type="button" class="submit-btn" id="convertBtn">Convert</button>
+            <button type="button" class="save-btn" id="saveBtn">保存歌词</button>
+        </div>
         <div class="error-box" id="errorBox"></div>
 
         <div id="lyricsOutput"></div>
@@ -222,25 +280,21 @@
     <script>
         const lyricsInput = document.getElementById('lyricsInput');
         const convertBtn = document.getElementById('convertBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const savedListEl = document.getElementById('savedList');
         const errorBox = document.getElementById('errorBox');
         const outputEl = document.getElementById('lyricsOutput');
         const outputHint = document.getElementById('outputHint');
         const floatingPlayBtn = document.getElementById('floatingPlayBtn');
         const toastEl = document.getElementById('toast');
 
+        const LANG_LABELS = { ja: '日本語', ko: '한국어', yue: '粤语' };
+
         let currentLang = 'ja';
         let tokensById = {};
 
         document.querySelectorAll('.lang-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                if (btn.disabled) return;
-                document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                currentLang = btn.dataset.lang;
-                if (btn.dataset.placeholder) {
-                    lyricsInput.placeholder = btn.dataset.placeholder;
-                }
-            });
+            btn.addEventListener('click', () => selectLang(btn.dataset.lang));
         });
 
         function readingMode() {
@@ -263,6 +317,94 @@
             clearTimeout(showToast._t);
             showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2000);
         }
+
+        // --- Saved lyrics: flat-file-backed (see /singing/saved in
+        // singing.py) so a saved paste can be reloaded into the textarea
+        // with one click instead of re-pasting it every time.
+
+        function selectLang(lang) {
+            const btn = document.querySelector(`.lang-btn[data-lang="${lang}"]`);
+            if (!btn || btn.disabled) return;
+            document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentLang = lang;
+            if (btn.dataset.placeholder) {
+                lyricsInput.placeholder = btn.dataset.placeholder;
+            }
+        }
+
+        function renderSavedList(entries) {
+            savedListEl.innerHTML = '';
+            entries.forEach(entry => {
+                const item = document.createElement('span');
+                item.className = 'saved-item';
+
+                const titleBtn = document.createElement('button');
+                titleBtn.type = 'button';
+                titleBtn.className = 'saved-item-title';
+                titleBtn.textContent = entry.title;
+                titleBtn.title = `${LANG_LABELS[entry.lang] || entry.lang} - 点击载入输入框`;
+                titleBtn.addEventListener('click', () => {
+                    lyricsInput.value = entry.text;
+                    selectLang(entry.lang);
+                    clearError();
+                    lyricsInput.focus();
+                });
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'saved-item-delete';
+                deleteBtn.textContent = '×';
+                deleteBtn.title = '删除';
+                deleteBtn.addEventListener('click', () => deleteSavedLyric(entry.id));
+
+                item.appendChild(titleBtn);
+                item.appendChild(deleteBtn);
+                savedListEl.appendChild(item);
+            });
+        }
+
+        function loadSavedList() {
+            fetch('/singing/saved')
+                .then(res => res.json())
+                .then(data => renderSavedList(data.saved || []))
+                .catch(() => {});
+        }
+
+        function deleteSavedLyric(id) {
+            fetch(`/singing/saved/${id}`, { method: 'DELETE' })
+                .then(() => loadSavedList())
+                .catch(() => showToast('删除失败，请重试'));
+        }
+
+        saveBtn.addEventListener('click', () => {
+            clearError();
+            const text = lyricsInput.value;
+            if (!text.trim()) {
+                showError('请先输入歌词再保存');
+                return;
+            }
+            const title = window.prompt('给这份歌词起个名字:', '');
+            if (title === null || !title.trim()) return;
+
+            fetch('/singing/saved', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: title.trim(), lang: currentLang, text })
+            })
+                .then(res => res.json().then(data => ({ ok: res.ok, data })))
+                .then(({ ok, data }) => {
+                    if (!ok) {
+                        showError(data.error || '保存失败');
+                        return;
+                    }
+                    showToast('已保存');
+                    loadSavedList();
+                })
+                .catch(() => showError('网络错误，请重试'));
+        });
+
+        loadSavedList();
 
         // Reading to show above a token for the current mode. 原文 mode only
         // annotates tokens that have a distinct native-script reading (e.g.

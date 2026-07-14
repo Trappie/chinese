@@ -56,3 +56,6 @@ tmp/
 
 # Logs
 *.log
+
+# Runtime user data (created on first use, not source)
+saved_lyrics.json
